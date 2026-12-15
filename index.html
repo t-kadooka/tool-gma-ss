@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map Capture — 指定サイズでGoogleマップを画像化</title>
+<style>
+  :root{
+    --bg:#f4f4f2; --panel:#ffffff; --line:#e2e2de; --text:#1d1d1b; --sub:#77776f;
+    --accent:#1d1d1b; --ok:#2e7d4f; --ng:#c0392b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:13px}
+  header{position:sticky;top:0;z-index:10;background:var(--panel);border-bottom:1px solid var(--line);
+    padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end}
+  .f{display:flex;flex-direction:column;gap:4px}
+  .f label{font-size:11px;color:var(--sub)}
+  input,select,button{font:inherit;height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:#fff;color:var(--text)}
+  input[type=number]{width:80px}
+  #q{width:280px}
+  #zoomVal{display:inline-block;width:22px;text-align:right}
+  input[type=range]{width:120px;padding:0;border:none;height:32px}
+  button{cursor:pointer;padding:0 12px}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button:disabled{opacity:.4;cursor:default}
+  .row{display:flex;gap:6px;align-items:center}
+  .presets{display:flex;gap:4px;flex-wrap:wrap}
+  .presets button{height:26px;font-size:11px;padding:0 8px}
+  .presets button .x{margin-left:6px;color:var(--sub)}
+  .chk{display:flex;align-items:center;gap:6px;height:32px}
+  .chk input{height:auto}
+  #status{font-size:12px;color:var(--sub);min-height:16px}
+  #status.ok{color:var(--ok)} #status.ng{color:var(--ng)}
+  main{padding:20px 16px 40px}
+  .meta{font-size:11px;color:var(--sub);margin-bottom:6px}
+  #stage{display:inline-block;line-height:0;outline:1px dashed #b9b9b3;outline-offset:0}
+  #map{border:0;display:block;background:#e9e9e6}
+  #result{margin-top:24px;display:none}
+  #result img{max-width:100%;border:1px solid var(--line);background:#fff}
+  .help{margin-top:28px;max-width:760px;color:var(--sub);font-size:12px;line-height:1.8}
+  .help b{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <div class="f">
+    <label>場所（住所・施設名・または 緯度,経度）</label>
+    <input id="q" value="熊本城" placeholder="例：熊本城 / 32.806,130.705">
+  </div>
+  <div class="f">
+    <label>幅 × 高さ（px）</label>
+    <div class="row">
+      <input id="w" type="number" min="50" max="4000" value="1200">
+      <span>×</span>
+      <input id="h" type="number" min="50" max="4000" value="500">
+    </div>
+  </div>
+  <div class="f">
+    <label>ズーム <span id="zoomVal">16</span></label>
+    <input id="z" type="range" min="1" max="21" value="16">
+  </div>
+  <div class="f">
+    <label>地図タイプ</label>
+    <select id="t">
+      <option value="m">地図</option>
+      <option value="k">航空写真</option>
+      <option value="h">航空写真＋ラベル</option>
+      <option value="p">地形</option>
+    </select>
+  </div>
+  <div class="f">
+    <label>出力倍率</label>
+    <select id="scale">
+      <option value="1">1x（Figmaに実寸で貼る）</option>
+      <option value="2" selected>2x（Retina）</option>
+      <option value="0">画面のまま</option>
+    </select>
+  </div>
+  <div class="f">
+    <label>&nbsp;</label>
+    <div class="row">
+      <button id="apply">表示</button>
+      <button id="capture" class="primary">キャプチャ</button>
+      <button id="stop" disabled title="画面共有を終了">共有終了</button>
+    </div>
+  </div>
+  <div class="f">
+    <label>&nbsp;</label>
+    <label class="chk"><input type="checkbox" id="copy" checked>クリップボードにもコピー</label>
+  </div>
+  <div class="f" style="flex-basis:100%">
+    <label>プリセット（クリックで適用 / ＋で現在のサイズを保存）</label>
+    <div class="presets" id="presets"></div>
+  </div>
+  <div id="status" style="flex-basis:100%"></div>
+</header>
+
+<main>
+  <div class="meta" id="meta"></div>
+  <div id="stage"><iframe id="map" loading="eager" referrerpolicy="no-referrer-when-downgrade"></iframe></div>
+
+  <div id="result">
+    <div class="meta" id="resultMeta"></div>
+    <img id="resultImg" alt="キャプチャ結果">
+  </div>
+
+  <div class="help">
+    <b>使い方</b><br>
+    1. 場所・サイズ・ズームを入れて「表示」（Enterでも可）。地図の中はドラッグ・ホイールで位置を微調整できます。<br>
+    2. 「キャプチャ」→ 共有ダイアログで<b>このタブ</b>を選択 → 地図の範囲だけPNGで保存されます。<br>
+    3. 共有を続けている間は、2回目以降ダイアログなしで撮れます。終わったら「共有終了」。<br><br>
+    <b>注意</b><br>
+    ・地図全体がウィンドウ内に見えている必要があります。大きいサイズはウィンドウを広げるか、ブラウザのズームを100%にして調整してください。<br>
+    ・出力倍率2xは画面の解像度（Retinaなら2x）が上限です。非Retina画面では2xを選んでも拡大補間になります。<br>
+    ・推奨ブラウザ：Chrome / Edge。
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const q = $('q'), w = $('w'), h = $('h'), z = $('z'), t = $('t'), scaleSel = $('scale');
+  const map = $('map'), stage = $('stage'), status = $('status');
+  let stream = null, video = null;
+
+  // ---------- storage (safe) ----------
+  const store = {
+    get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+    set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+  };
+
+  // ---------- presets ----------
+  const defaultPresets = [[1200,500],[1440,600],[1080,480],[960,400],[750,500],[375,280]];
+  let presets = store.get('mapcap_presets', defaultPresets);
+  function renderPresets(){
+    const box = $('presets'); box.innerHTML = '';
+    presets.forEach(([pw,ph], i) => {
+      const b = document.createElement('button');
+      b.innerHTML = `${pw}×${ph}<span class="x" data-i="${i}">×</span>`;
+      b.onclick = e => {
+        if (e.target.classList.contains('x')) { presets.splice(i,1); store.set('mapcap_presets',presets); renderPresets(); return; }
+        w.value = pw; h.value = ph; apply();
+      };
+      box.appendChild(b);
+    });
+    const add = document.createElement('button');
+    add.textContent = '＋';
+    add.onclick = () => {
+      const pw = +w.value, ph = +h.value;
+      if (!presets.some(([a,b]) => a===pw && b===ph)) { presets.push([pw,ph]); store.set('mapcap_presets',presets); renderPresets(); }
+    };
+    box.appendChild(add);
+  }
+
+  // ---------- map ----------
+  function embedUrl(){
+    const params = new URLSearchParams({ q: q.value.trim() || '熊本城', z: z.value, t: t.value, hl: 'ja', output: 'embed' });
+    return 'https://maps.google.com/maps?' + params.toString();
+  }
+  function apply(){
+    const W = clamp(+w.value, 50, 4000), H = clamp(+h.value, 50, 4000);
+    w.value = W; h.value = H;
+    map.style.width = W + 'px'; map.style.height = H + 'px';
+    map.width = W; map.height = H;
+    const url = embedUrl();
+    if (map.src !== url) map.src = url;
+    $('meta').textContent = `${W} × ${H}px ／ ズーム ${z.value} ／ ${q.value}`;
+    store.set('mapcap_last', { q:q.value, w:W, h:H, z:z.value, t:t.value, scale:scaleSel.value });
+    setStatus('');
+  }
+  function clamp(v, a, b){ return Math.min(b, Math.max(a, isNaN(v) ? a : v)); }
+  function setStatus(msg, cls){ status.textContent = msg; status.className = cls || ''; }
+
+  // ---------- capture ----------
+  async function ensureStream(){
+    if (stream && stream.active) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      throw new Error('このブラウザは画面キャプチャに対応していません（Chrome / Edge 推奨）');
+    }
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'browser', frameRate: 30 },
+      audio: false,
+      preferCurrentTab: true,
+      selfBrowserSurface: 'include',
+      surfaceSwitching: 'exclude'
+    });
+    const track = stream.getVideoTracks()[0];
+    const settings = track.getSettings ? track.getSettings() : {};
+    if (settings.displaySurface && settings.displaySurface !== 'browser') {
+      stopStream();
+      throw new Error('「このタブ」を選んでください（ウィンドウ／画面全体ではなくタブ）');
+    }
+    track.addEventListener('ended', stopStream);
+    video = document.createElement('video');
+    video.muted = true; video.playsInline = true;
+    video.srcObject = stream;
+    await video.play();
+    $('stop').disabled = false;
+    // 共有開始直後はタブ上部に共有バーが出てレイアウトが動くため待つ
+    await sleep(600);
+  }
+  function stopStream(){
+    if (stream) stream.getTracks().forEach(tr => tr.stop());
+    stream = null; video = null;
+    $('stop').disabled = true;
+  }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const nextFrame = () => new Promise(r => {
+    if (video && 'requestVideoFrameCallback' in video) video.requestVideoFrameCallback(() => r());
+    else requestAnimationFrame(() => setTimeout(r, 50));
+  });
+
+  async function capture(){
+    const btn = $('capture');
+    btn.disabled = true;
+    try{
+      apply();
+      // 地図をビューポート内に収める
+      stage.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      await sleep(50);
+      setStatus('共有ダイアログで「このタブ」を選んでください…');
+      await ensureStream();
+
+      stage.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      // 枠線を消して撮る
+      stage.style.outlineColor = 'transparent';
+      await sleep(120);
+      await nextFrame(); await nextFrame();
+
+      const rect = map.getBoundingClientRect();
+      const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+      if (rect.left < 0 || rect.top < 0 || rect.right > vw + 0.5 || rect.bottom > vh + 0.5) {
+        throw new Error(`地図がウィンドウに収まっていません（ウィンドウ内表示領域 ${vw}×${vh}px）。ウィンドウを広げるかサイズを小さくしてください。`);
+      }
+
+      const vW = video.videoWidth, vH = video.videoHeight;
+      if (!vW || !vH) throw new Error('映像を取得できませんでした。もう一度お試しください。');
+      // キャプチャ映像はタブのビューポート全体。幅基準で倍率を出す
+      const sx = vW / window.innerWidth;
+      const sy = vH / window.innerHeight;
+
+      const srcX = rect.left * sx, srcY = rect.top * sy;
+      const srcW = rect.width * sx, srcH = rect.height * sy;
+
+      const W = +w.value, H = +h.value;
+      const mode = +scaleSel.value;
+      const outW = mode === 0 ? Math.round(srcW) : W * mode;
+      const outH = mode === 0 ? Math.round(srcH) : H * mode;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = outW; canvas.height = outH;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(video, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
+
+      const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+      const suffix = mode === 0 ? `@${(srcW / W).toFixed(2).replace(/\.?0+$/,'')}x` : (mode === 1 ? '' : `@${mode}x`);
+      const name = `map_${slug(q.value)}_${W}x${H}${suffix}.png`;
+      download(blob, name);
+
+      let copied = '';
+      if ($('copy').checked && navigator.clipboard && window.ClipboardItem) {
+        try { window.focus(); await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copied = '／クリップボードにコピー済み'; }
+        catch(e){ copied = '／クリップボードへのコピーは失敗（ページをクリックしてから再実行すると通ることがあります）'; }
+      }
+
+      const img = $('resultImg');
+      if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+      const url = URL.createObjectURL(blob);
+      img.src = url; img.dataset.url = url;
+      img.style.width = Math.min(W, document.documentElement.clientWidth - 32) + 'px';
+      $('resultMeta').textContent = `出力：${outW} × ${outH}px（画面の取り込み倍率 ${sx.toFixed(2)}x）`;
+      $('result').style.display = 'block';
+
+      const warn = (mode === 2 && sx < 1.9) ? '　※画面が非Retinaのため2xは拡大補間です' : '';
+      setStatus(`保存しました：${name}${copied}${warn}`, 'ok');
+    }catch(e){
+      if (e && e.name === 'NotAllowedError') setStatus('共有がキャンセルされました。', 'ng');
+      else setStatus(e.message || String(e), 'ng');
+    }finally{
+      stage.style.outlineColor = '';
+      btn.disabled = false;
+    }
+  }
+
+  function slug(s){
+    return (s || 'map').trim().replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^_+|_+$/g,'').slice(0, 40) || 'map';
+  }
+  function download(blob, name){
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // ---------- events ----------
+  z.addEventListener('input', () => $('zoomVal').textContent = z.value);
+  z.addEventListener('change', apply);
+  t.addEventListener('change', apply);
+  scaleSel.addEventListener('change', () => store.set('mapcap_last', { ...store.get('mapcap_last', {}), scale: scaleSel.value }));
+  [q, w, h].forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') apply(); }));
+  $('apply').onclick = apply;
+  $('capture').onclick = capture;
+  $('stop').onclick = () => { stopStream(); setStatus('共有を終了しました。'); };
+
+  // ---------- init ----------
+  const last = store.get('mapcap_last', null);
+  if (last) {
+    q.value = last.q ?? q.value; w.value = last.w ?? w.value; h.value = last.h ?? h.value;
+    z.value = last.z ?? z.value; t.value = last.t ?? t.value; scaleSel.value = last.scale ?? scaleSel.value;
+  }
+  $('zoomVal').textContent = z.value;
+  renderPresets();
+  apply();
+})();
+</script>
+</body>
+</html>
